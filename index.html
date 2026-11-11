@@ -151,9 +151,15 @@ var REMIND_DAYS = 7;   // fosters get the reminder a week before
 var DUE_LIST_DAYS = 30;
 
 // foster homes in the system (only patel + nguyen have logins for the demo)
-var FOSTERS = {
-  patel: "Patel home", nguyen: "Nguyen home", brooks: "Brooks home", alvarez: "Alvarez home", okafor: "Okafor home"
-};
+// Sprint 4: the homes live in db.fosterHomes now, FOSTERS is just id -> name for the dropdowns
+var FOSTERS = {};
+function syncFosters() {
+  FOSTERS = {};
+  for (var i = 0; i < db.fosterHomes.length; i++) FOSTERS[db.fosterHomes[i].id] = db.fosterHomes[i].name;
+}
+
+var APP_STATUSES = ["Pending", "In Review", "Waiting For More Info", "Approved", "Denied"];
+var SPECIES = ["Dog", "Cat", "Rabbit", "Other"];
 
 // ---------- data ----------
 var db;
@@ -216,6 +222,32 @@ function startData() {
     m("QR-1007", "Exam/Treatment", "Intake exam", 30, "Healthy, ear mites treated"), m("QR-1007", "Vaccination", "FVRCP (cat)", 11)
   ];
   db.animals[4].microchip = "985112004567321";
+
+  // foster homes (Req 8)
+  function fh(id, name, phone, email, address, capacity, species, yard, kids, pets, notes) {
+    return { id: id, name: name, phone: phone, email: email, address: address, capacity: capacity, species: species, yard: yard, kids: kids, pets: pets, notes: notes, updatedBy: "Foster Coordinator", updated: daysAgo(20) };
+  }
+  db.nextFoster = 6;
+  db.fosterHomes = [
+    fh("patel", "Patel home", "765-555-0110", "patelfoster@example.com", "112 Elm St, Lafayette", 3, ["Dog", "Cat"], "Yes", "Yes", "1 cat", "No dogs over 40 lbs"),
+    fh("nguyen", "Nguyen home", "765-555-0121", "nguyenfoster@example.com", "48 Oak Ave, West Lafayette", 3, ["Dog", "Cat"], "No", "No", "None", "Can take bottle babies"),
+    fh("brooks", "Brooks home", "765-555-0133", "brooks@example.com", "905 Main St, Lafayette", 1, ["Dog"], "Yes", "No", "1 dog", "Small dogs only"),
+    fh("alvarez", "Alvarez home", "765-555-0147", "alvarez@example.com", "23 Pine Ct, Lafayette", 2, ["Dog"], "Yes", "Yes", "None", "No cats in the home"),
+    fh("okafor", "Okafor home", "765-555-0158", "okafor@example.com", "301 River Rd, West Lafayette", 4, ["Cat", "Rabbit", "Other"], "No", "No", "2 rabbits", "No dogs")
+  ];
+
+  // adoption applications (Req 7)
+  function ap(id, adopter, phone, email, animalId, ago, status, notes) {
+    return { id: id, adopter: adopter, phone: phone, email: email, animalId: animalId, submitted: daysAgo(ago), status: status, notes: notes, updatedBy: "Kim Osei", updated: daysAgo(Math.max(ago - 2, 0)) };
+  }
+  db.nextApp = 2006;
+  db.applications = [
+    ap("A-2001", "Dana Whitfield", "765-555-0142", "dana.w@example.com", "QR-1002", 6, "Approved", "References checked, home visit done"),
+    ap("A-2002", "Marcus Lee", "765-555-0199", "mlee@example.com", "QR-1008", 4, "In Review", "Called vet reference, waiting on landlord"),
+    ap("A-2003", "Priya Shah", "765-555-0177", "pshah@example.com", "QR-1001", 2, "Pending", ""),
+    ap("A-2004", "Tom Becker", "765-555-0166", "tbecker@example.com", "QR-1005", 9, "Waiting For More Info", "Need landlord pet approval"),
+    ap("A-2005", "Alicia Gomez", "765-555-0188", "agomez@example.com", "QR-1003", 12, "Denied", "Applicant has no fenced yard, dog needs one")
+  ];
   db.animals[3].place = "Adopted";
   db.animals[3].history = [{ date: "2026-06-30", place: "Foster home", foster: "okafor", by: "Coordinator", note: "Intake" }, { date: "2026-09-20", place: "Adopted", foster: "", by: "Coordinator", note: "Went home with adopter" }];
   db.animals[6].history.push({ date: daysAgo(0), place: "Partner vet clinic", foster: "nguyen", by: "Nguyen home", note: "Spay appointment" });
@@ -223,14 +255,15 @@ function startData() {
 
 function loadData() {
   try {
-    var saved = localStorage.getItem("qrrms-sprint3");
-    if (saved) { db = JSON.parse(saved); if (db.medical) return; }
+    var saved = localStorage.getItem("qrrms-sprint4");
+    if (saved) { db = JSON.parse(saved); if (db.medical && db.applications) { syncFosters(); return; } }
   } catch (e) {}
   startData();
+  syncFosters();
 }
 
 function saveData() {
-  try { localStorage.setItem("qrrms-sprint3", JSON.stringify(db)); } catch (e) {}
+  try { localStorage.setItem("qrrms-sprint4", JSON.stringify(db)); } catch (e) {}
 }
 
 function findAnimal(id) {
@@ -330,6 +363,10 @@ function can(what) {
   if (what == "addMed") return r == "Veterinarian";
   if (what == "viewMed") return r != "Volunteer";
   if (what == "due") return r == "Veterinarian" || r == "Coordinator";
+  if (what == "apps") return r == "Adoption Coordinator" || r == "Coordinator" || r == "Volunteer";
+  if (what == "editApp") return r == "Adoption Coordinator" || r == "Coordinator";
+  if (what == "fosters") return r == "Foster Coordinator" || r == "Coordinator" || r == "Volunteer";
+  if (what == "editFoster") return r == "Foster Coordinator" || r == "Coordinator";
   return false;
 }
 
@@ -342,6 +379,8 @@ function layout(body) {
   if (can("holds")) menu += '<a href="#holds">Active holds</a>';
   if (can("locations")) menu += '<a href="#locations">Foster updates</a>';
   if (can("due")) menu += '<a href="#due">Vaccinations due</a>';
+  if (can("apps")) menu += '<a href="#apps">Applications</a>';
+  if (can("fosters")) menu += '<a href="#fosters">Foster homes</a>';
 
   var msg = "";
   if (message != "") { msg = '<div class="ok" id="msg">' + clean(message) + '</div>'; message = ""; }
@@ -351,12 +390,14 @@ function layout(body) {
     '<span>' + clean(currentUser.name) + ' (' + currentUser.role + ') &nbsp;|&nbsp; <a href="#" id="logout">Log out</a></span></div>' +
     '<div id="menu">' + menu + '</div>' +
     '<div id="page">' + msg + '<div class="box">' + body + '</div>' +
-    '<p class="small">CNIT 280 Team 2 - Sprint 3 prototype. Data only saves in this browser. <a href="#" id="reset">Reset demo data</a></p></div>';
+    '<p class="small">CNIT 280 Team 2 - Sprint 4 prototype. Data only saves in this browser. <a href="#" id="reset">Reset demo data</a></p></div>';
 
   // underline the tab we're on
   var tab = location.hash.replace("#", "").split("/")[0] || "animals";
   if (tab == "animal" || tab == "edit" || tab == "status" || tab == "hold" || tab == "med") tab = "animals";
   if (tab == "move") tab = "mine";
+  if (tab == "app") tab = "apps";
+  if (tab == "foster" || tab == "addfoster") tab = "fosters";
   var links = document.querySelectorAll("#menu a");
   for (var i = 0; i < links.length; i++) {
     if (links[i].getAttribute("href") == "#" + tab) links[i].className = "on";
@@ -370,7 +411,7 @@ function layout(body) {
     return false;
   };
   document.getElementById("reset").onclick = function () {
-    startData(); saveData();
+    startData(); syncFosters(); saveData();
     message = "Demo data reset.";
     show();
     return false;
@@ -488,6 +529,18 @@ function animalPage(id, error) {
         var e = med[j];
         body += '<tr><td>' + clean(e.date) + '</td><td>' + clean(e.type) + '</td><td>' + clean(e.name) + '</td><td>' + (e.nextDue ? clean(e.nextDue) : '-') + '</td><td>' + clean(e.notes) + '</td><td>' + clean(e.by) + '</td></tr>';
       }
+      body += '</table>';
+    }
+  }
+
+  // adoption applications for this animal (Req 7) - volunteers can see if someone is approved
+  if (can("apps")) {
+    var apps = appsFor(a.id);
+    body += '<h3>Adoption applications</h3>';
+    if (apps.length == 0) body += '<p>No applications for ' + clean(a.name) + ' yet.</p>';
+    else {
+      body += '<table><tr><th>Application</th><th>Adopter</th><th>Submitted</th><th>Status</th></tr>';
+      for (var k = 0; k < apps.length; k++) body += '<tr><td><a href="#app/' + apps[k].id + '">' + apps[k].id + '</a></td><td>' + clean(apps[k].adopter) + '</td><td>' + clean(apps[k].submitted) + '</td><td>' + appBadge(apps[k].status) + '</td></tr>';
       body += '</table>';
     }
   }
@@ -949,6 +1002,207 @@ function releaseHold(holdId) {
   }
 }
 
+
+// ---------- adoption applications (Req 7) ----------
+function appsFor(animalId) {
+  var out = [];
+  for (var i = 0; i < db.applications.length; i++) if (db.applications[i].animalId == animalId) out.push(db.applications[i]);
+  return out;
+}
+
+function findApp(id) {
+  for (var i = 0; i < db.applications.length; i++) if (db.applications[i].id == id) return db.applications[i];
+  return null;
+}
+
+function appBadge(st) {
+  var cls = st == "Approved" ? "s-Available" : st == "Denied" ? "s-Adopted" : st == "In Review" ? "s-OnHold" : "s-Pending";
+  return '<span class="badge ' + cls + '">' + st + '</span>';
+}
+
+var appSearch = "";
+var appFilter = "";
+
+function appsPage() {
+  if (!can("apps")) { layout('<div class="error">You do not have access to adoption applications.</div>'); return; }
+  var opts = '<option value="">All statuses</option>';
+  for (var i = 0; i < APP_STATUSES.length; i++) opts += '<option' + (APP_STATUSES[i] == appFilter ? ' selected' : '') + '>' + APP_STATUSES[i] + '</option>';
+  layout(
+    '<h2>Adoption applications</h2>' +
+    (can("editApp") ? '<p>Select an application to update its status.</p>' : '<p>You can see where each application is. Only the adoption coordinator can change them.</p>') +
+    '<label for="aq">Search by adopter name or animal</label><input id="aq" value="' + clean(appSearch) + '"> <button id="aSearch">Search</button> <button class="light" id="aClear">Show all</button>' +
+    '<label for="af2">Status</label><select id="af2">' + opts + '</select>' +
+    '<div id="appResults" style="margin-top:14px"></div>'
+  );
+  function draw() {
+    var term = appSearch.toLowerCase(), rows = "";
+    for (var i = 0; i < db.applications.length; i++) {
+      var p = db.applications[i], an = findAnimal(p.animalId);
+      var text = (p.adopter + " " + p.id + " " + p.animalId + " " + (an ? an.name : "")).toLowerCase();
+      if (appFilter != "" && p.status != appFilter) continue;
+      if (term != "" && text.indexOf(term) < 0) continue;
+      rows += '<tr><td><a href="#app/' + p.id + '">' + p.id + '</a></td><td>' + clean(p.adopter) + '</td><td>' + (an ? '<a href="#animal/' + an.id + '">' + clean(an.name) + '</a>' : clean(p.animalId)) + '</td><td>' + clean(p.submitted) + '</td><td>' + appBadge(p.status) + '</td><td>' + clean(p.updated) + '</td></tr>';
+    }
+    document.getElementById("appResults").innerHTML = rows == "" ? '<div class="error">No applications found.</div>' :
+      '<table><tr><th>ID</th><th>Adopter</th><th>Animal</th><th>Submitted</th><th>Status</th><th>Last updated</th></tr>' + rows + '</table>';
+  }
+  document.getElementById("aSearch").onclick = function () { appSearch = val("aq"); draw(); };
+  document.getElementById("aq").onkeyup = function (e) { if (e.key == "Enter") { appSearch = val("aq"); draw(); } };
+  document.getElementById("aClear").onclick = function () { appSearch = ""; appFilter = ""; document.getElementById("aq").value = ""; document.getElementById("af2").value = ""; draw(); };
+  document.getElementById("af2").onchange = function () { appFilter = this.value; draw(); };
+  draw();
+}
+
+function appForm(id, error) {
+  var p = findApp(id);
+  if (!p) { location.hash = "apps"; return; }
+  if (!can("apps")) { layout('<div class="error">You do not have access to adoption applications.</div>'); return; }
+  var an = findAnimal(p.animalId);
+  var info = '<table class="info">' +
+    '<tr><th>Application</th><td>' + p.id + '</td></tr>' +
+    '<tr><th>Adopter</th><td>' + clean(p.adopter) + '</td></tr>' +
+    '<tr><th>Phone</th><td>' + clean(p.phone) + '</td></tr>' +
+    '<tr><th>Email</th><td>' + clean(p.email) + '</td></tr>' +
+    '<tr><th>Animal</th><td>' + (an ? '<a href="#animal/' + an.id + '">' + clean(an.name) + ' (' + an.id + ')</a> ' + badge(an.status) : clean(p.animalId)) + '</td></tr>' +
+    '<tr><th>Submitted</th><td>' + clean(p.submitted) + '</td></tr>' +
+    '<tr><th>Status</th><td>' + appBadge(p.status) + ' <small>updated by ' + clean(p.updatedBy) + ' on ' + clean(p.updated) + '</small></td></tr>' +
+    '<tr><th>Notes</th><td>' + clean(p.notes || "-") + '</td></tr></table>';
+  if (!can("editApp")) {
+    layout('<p><a href="#apps">Back to applications</a></p><h2>Application ' + p.id + '</h2>' + info);
+    return;
+  }
+  var opts = '<option value="">Select status</option>';
+  for (var i = 0; i < APP_STATUSES.length; i++) opts += '<option' + (APP_STATUSES[i] == p.status ? ' selected' : '') + '>' + APP_STATUSES[i] + '</option>';
+  layout(
+    '<p><a href="#apps">Back to applications</a></p><h2>Application ' + p.id + '</h2>' +
+    (error ? '<div class="error" id="err">' + error + '</div>' : '') + info +
+    '<h3>Update status</h3><form id="apf">' +
+    '<label for="ap-status">New status *</label><select id="ap-status">' + opts + '</select>' +
+    '<label for="ap-notes">Notes</label><textarea id="ap-notes" rows="3">' + clean(p.notes) + '</textarea>' +
+    '<br><button type="submit">Save application</button></form>'
+  );
+  document.getElementById("apf").onsubmit = function () {
+    var st = val("ap-status"), notes = val("ap-notes");
+    if (APP_STATUSES.indexOf(st) < 0) { appForm(id, "Please pick a status from the list."); return false; }
+    if ((st == "Denied" || st == "Waiting For More Info") && notes == "") { appForm(id, "Please add a note explaining why the application is " + st + "."); return false; }
+    if (st == "Approved" && an && an.status == "Adopted") { appForm(id, clean(an.name) + " has already been adopted, so this application cannot be approved."); return false; }
+    var old = p.status;
+    p.status = st; p.notes = notes; p.updatedBy = currentUser.name; p.updated = today();
+    saveData();
+    message = "Application " + p.id + " changed from " + old + " to " + st + ".";
+    location.hash = "apps";
+    return false;
+  };
+}
+
+// ---------- foster homes (Req 8) ----------
+function findFoster(id) {
+  for (var i = 0; i < db.fosterHomes.length; i++) if (db.fosterHomes[i].id == id) return db.fosterHomes[i];
+  return null;
+}
+
+function animalsWith(fid) {
+  var n = 0;
+  for (var i = 0; i < db.animals.length; i++) if (db.animals[i].foster == fid && db.animals[i].status != "Adopted") n++;
+  return n;
+}
+
+var ff = { species: "", open: false, yard: false, nokids: false };
+
+function fostersPage() {
+  if (!can("fosters")) { layout('<div class="error">You do not have access to foster homes.</div>'); return; }
+  var sp = '<option value="">Any species</option>';
+  for (var i = 0; i < SPECIES.length; i++) sp += '<option' + (SPECIES[i] == ff.species ? ' selected' : '') + '>' + SPECIES[i] + '</option>';
+  layout(
+    '<h2>Foster homes</h2>' +
+    (can("editFoster") ? '<button id="addF" style="margin-top:0">Add foster home</button>' : '') +
+    '<h3>Find a home</h3>' +
+    '<label for="f-sp">Takes this species</label><select id="f-sp">' + sp + '</select>' +
+    '<p style="margin:10px 0 0 0"><label style="display:inline;font-weight:normal"><input type="checkbox" id="f-open" style="width:auto"' + (ff.open ? ' checked' : '') + '> Has an open spot</label> &nbsp; ' +
+    '<label style="display:inline;font-weight:normal"><input type="checkbox" id="f-yard" style="width:auto"' + (ff.yard ? ' checked' : '') + '> Fenced yard</label> &nbsp; ' +
+    '<label style="display:inline;font-weight:normal"><input type="checkbox" id="f-kids" style="width:auto"' + (ff.nokids ? ' checked' : '') + '> No children in home</label></p>' +
+    '<div id="fResults" style="margin-top:14px"></div>'
+  );
+  function draw() {
+    var rows = "";
+    for (var i = 0; i < db.fosterHomes.length; i++) {
+      var f = db.fosterHomes[i], used = animalsWith(f.id), open = f.capacity - used;
+      if (ff.species != "" && f.species.indexOf(ff.species) < 0) continue;
+      if (ff.open && open <= 0) continue;
+      if (ff.yard && f.yard != "Yes") continue;
+      if (ff.nokids && f.kids != "No") continue;
+      rows += '<tr><td><a href="#foster/' + f.id + '">' + clean(f.name) + '</a></td><td>' + used + ' / ' + f.capacity + (open <= 0 ? ' <span class="late">full</span>' : '') + '</td><td>' + clean(f.species.join(", ")) + '</td><td>' + clean(f.yard) + '</td><td>' + clean(f.kids) + '</td><td>' + clean(f.notes) + '</td></tr>';
+    }
+    document.getElementById("fResults").innerHTML = rows == "" ? '<div class="error">No foster homes match. Try removing a filter.</div>' :
+      '<table><tr><th>Foster home</th><th>Animals / capacity</th><th>Species</th><th>Fenced yard</th><th>Children</th><th>Restrictions</th></tr>' + rows + '</table>';
+  }
+  document.getElementById("f-sp").onchange = function () { ff.species = this.value; draw(); };
+  document.getElementById("f-open").onchange = function () { ff.open = this.checked; draw(); };
+  document.getElementById("f-yard").onchange = function () { ff.yard = this.checked; draw(); };
+  document.getElementById("f-kids").onchange = function () { ff.nokids = this.checked; draw(); };
+  if (document.getElementById("addF")) document.getElementById("addF").onclick = function () { location.hash = "addfoster"; };
+  draw();
+}
+
+function fosterForm(id, error, keep) {
+  var f = id ? findFoster(id) : null;
+  if (id && !f) { location.hash = "fosters"; return; }
+  if (!can("fosters")) { layout('<div class="error">You do not have access to foster homes.</div>'); return; }
+  var used = f ? animalsWith(f.id) : 0;
+  if (f && !can("editFoster")) {
+    layout('<p><a href="#fosters">Back to foster homes</a></p><h2>' + clean(f.name) + '</h2><table class="info">' +
+      '<tr><th>Phone</th><td>' + clean(f.phone) + '</td></tr><tr><th>Email</th><td>' + clean(f.email) + '</td></tr><tr><th>Address</th><td>' + clean(f.address) + '</td></tr>' +
+      '<tr><th>Animals / capacity</th><td>' + used + ' / ' + f.capacity + '</td></tr><tr><th>Species</th><td>' + clean(f.species.join(", ")) + '</td></tr>' +
+      '<tr><th>Fenced yard</th><td>' + clean(f.yard) + '</td></tr><tr><th>Children in home</th><td>' + clean(f.kids) + '</td></tr><tr><th>Other pets</th><td>' + clean(f.pets) + '</td></tr>' +
+      '<tr><th>Restrictions / notes</th><td>' + clean(f.notes) + '</td></tr></table>');
+    return;
+  }
+  if (!can("editFoster")) { layout('<div class="error">Only the foster coordinator can add foster homes.</div>'); return; }
+  var d = keep || f || { name: "", phone: "", email: "", address: "", capacity: "", species: [], yard: "", kids: "", pets: "", notes: "" };
+  var spBoxes = "";
+  for (var i = 0; i < SPECIES.length; i++) spBoxes += '<label style="display:inline;font-weight:normal;margin-right:12px"><input type="checkbox" class="f-spc" value="' + SPECIES[i] + '" style="width:auto"' + (d.species.indexOf(SPECIES[i]) >= 0 ? ' checked' : '') + '> ' + SPECIES[i] + '</label>';
+  var mine = "";
+  if (f) for (var j = 0; j < db.animals.length; j++) if (db.animals[j].foster == f.id && db.animals[j].status != "Adopted") mine += '<li><a href="#animal/' + db.animals[j].id + '">' + clean(db.animals[j].name) + ' (' + db.animals[j].id + ')</a></li>';
+  layout(
+    '<p><a href="#fosters">Back to foster homes</a></p><h2>' + (f ? 'Foster home: ' + clean(f.name) : 'Add foster home') + '</h2>' +
+    (error ? '<div class="error" id="err">' + error + '</div>' : '') +
+    (f ? '<p>Last updated by ' + clean(f.updatedBy) + ' on ' + clean(f.updated) + '. Animals here now: ' + used + '</p>' + (mine ? '<ul>' + mine + '</ul>' : '') : '') +
+    '<form id="fhf">' +
+    '<label for="h-name">Foster home name *</label><input id="h-name" value="' + clean(d.name) + '">' +
+    '<label for="h-phone">Phone *</label><input id="h-phone" value="' + clean(d.phone) + '">' +
+    '<label for="h-email">Email</label><input id="h-email" value="' + clean(d.email) + '">' +
+    '<label for="h-addr">Address</label><input id="h-addr" value="' + clean(d.address) + '">' +
+    '<label for="h-cap">Capacity (how many animals) *</label><input id="h-cap" type="number" min="1" max="10" value="' + clean(d.capacity) + '">' +
+    '<label>Species they take *</label>' + spBoxes +
+    '<label for="h-yard">Fenced yard *</label><select id="h-yard">' + options(["Yes", "No"], d.yard, true) + '</select>' +
+    '<label for="h-kids">Children in home *</label><select id="h-kids">' + options(["Yes", "No"], d.kids, true) + '</select>' +
+    '<label for="h-pets">Other pets in home</label><input id="h-pets" value="' + clean(d.pets) + '">' +
+    '<label for="h-notes">Restrictions / notes</label><input id="h-notes" value="' + clean(d.notes) + '">' +
+    '<br><button type="submit">Save foster information</button></form>'
+  );
+  document.getElementById("fhf").onsubmit = function () {
+    var sp = [], boxes = document.querySelectorAll(".f-spc");
+    for (var b = 0; b < boxes.length; b++) if (boxes[b].checked) sp.push(boxes[b].value);
+    var k = { name: val("h-name"), phone: val("h-phone"), email: val("h-email"), address: val("h-addr"), capacity: val("h-cap"), species: sp, yard: val("h-yard"), kids: val("h-kids"), pets: val("h-pets"), notes: val("h-notes") };
+    var cap = parseInt(k.capacity, 10);
+    var bad = [];
+    if (k.name == "") bad.push("name");
+    if (k.phone == "") bad.push("phone");
+    if (isNaN(cap) || cap < 1 || cap > 10) bad.push("capacity (1 to 10)");
+    if (sp.length == 0) bad.push("at least one species");
+    if (k.yard == "") bad.push("fenced yard");
+    if (k.kids == "") bad.push("children in home");
+    if (bad.length) { fosterForm(id, "Please fix: " + bad.join(", ") + ".", k); return false; }
+    if (f && cap < used) { fosterForm(id, "Capacity can't be less than the " + used + " animals already in this home.", k); return false; }
+    k.capacity = cap; k.updatedBy = currentUser.name; k.updated = today();
+    if (f) { for (var key in k) f[key] = k[key]; message = "Foster information for " + f.name + " saved."; }
+    else { k.id = "f" + db.nextFoster; db.nextFoster++; db.fosterHomes.push(k); message = "Foster home " + k.name + " added."; }
+    syncFosters(); saveData();
+    location.hash = "fosters";
+    return false;
+  };
+}
+
 // ---------- router ----------
 function show() {
   if (!currentUser) { loginPage(); return; }
@@ -965,6 +1219,11 @@ function show() {
   else if (parts[0] == "locations") locationsPage();
   else if (parts[0] == "med") medForm(parts[1]);
   else if (parts[0] == "due") duePage();
+  else if (parts[0] == "apps") appsPage();
+  else if (parts[0] == "app") appForm(parts[1]);
+  else if (parts[0] == "fosters") fostersPage();
+  else if (parts[0] == "foster") fosterForm(parts[1]);
+  else if (parts[0] == "addfoster") fosterForm(null);
   else if (currentUser.role == "Foster" && parts[0] == "") minePage();
   else animalsPage();
 }
