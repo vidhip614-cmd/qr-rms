@@ -100,12 +100,18 @@ td button { margin: 0; padding: 4px 10px; font-size: 13px; }
 .s-Pending { background: #fde7a6; color: #6b4a00; }
 .s-OnHold { background: #c9ddf7; color: #0b3a75; }
 .s-Adopted { background: #ddd; color: #333; }
+.s-Closed { background: #eee; color: #666; border: 1px solid #ccc; }
 .late { color: #b00000; font-weight: bold; }
 
 #login { max-width: 380px; margin: 60px auto; }
 #login input { width: 100%; }
 #login button { width: 100%; }
 #login p { color: #666; font-size: 13px; margin-top: 0; }
+
+@media print {
+  #top, #menu, button, .small, label, input, select { display: none !important; }
+  .box { border: none; }
+}
 
 @media (max-width: 600px) {
   #page { padding: 12px; }
@@ -131,7 +137,8 @@ var USERS = {
   owen:        { password: "owen2026", name: "Owen Brzezinski", role: "Foster Coordinator" },
   patel:       { password: "foster2026", name: "Patel home", role: "Foster" },
   nguyen:      { password: "foster2026", name: "Nguyen home", role: "Foster" },
-  vet:         { password: "vet2026", name: "Veterinarian", role: "Veterinarian" }
+  vet:         { password: "vet2026", name: "Veterinarian", role: "Veterinarian" },
+  director:    { password: "dir2026", name: "Executive Director", role: "Executive Director" }
 };
 var currentUserId = null;
 var currentUser = null;
@@ -159,6 +166,13 @@ function syncFosters() {
 }
 
 var APP_STATUSES = ["Pending", "In Review", "Waiting For More Info", "Approved", "Denied"];
+
+// Sprint 5 - fees, donations, outcomes
+var PAY_METHODS = ["Cash", "Card", "Tap", "Check"];
+// adoption fees are tiered by species (the director said kittens/puppies may change later)
+var FEES = { "Dog": 150, "Cat": 75, "Rabbit": 40, "Other": 50 };
+var OUTCOMES = ["Adopted", "Returned to owner", "Transferred", "Died in care", "Euthanized (medical)"];
+var SOURCES = ["County animal control", "Owner surrender"];
 var SPECIES = ["Dog", "Cat", "Rabbit", "Other"];
 
 // ---------- data ----------
@@ -248,6 +262,27 @@ function startData() {
     ap("A-2004", "Tom Becker", "765-555-0166", "tbecker@example.com", "QR-1005", 9, "Waiting For More Info", "Need landlord pet approval"),
     ap("A-2005", "Alicia Gomez", "765-555-0188", "agomez@example.com", "QR-1003", 12, "Denied", "Applicant has no fenced yard, dog needs one")
   ];
+  // payments (Req 9)
+  function pay(id, type, ago, amount, method, name, animalId, appId, by) {
+    return { id: id, type: type, date: daysAgo(ago), amount: amount, method: method, name: name, animalId: animalId || "", appId: appId || "", by: by };
+  }
+  db.nextPay = 3007;
+  db.payments = [
+    pay("R-3001", "Adoption fee", 55, 75, "Card", "Jordan Price", "QR-1004", "", "Executive Director"),
+    pay("R-3002", "Donation", 30, 40, "Cash", "Anonymous", "", "", "Volunteer"),
+    pay("R-3003", "Donation", 16, 100, "Tap", "Lafayette Pet Supply", "", "", "Executive Director"),
+    pay("R-3004", "Adoption fee", 4, 50, "Card", "Dana Whitfield", "QR-1002", "A-2001", "Executive Director"),
+    pay("R-3005", "Donation", 3, 25, "Card", "Mia Turner", "", "", "Volunteer"),
+    pay("R-3006", "Donation", 1, 20, "Cash", "Anonymous", "", "", "Volunteer")
+  ];
+
+  // closed animals for the county report (Req 10)
+  db.animals.push(a("QR-1010", "Duke", "Dog", "Shepherd mix", "Male", "5 years", "Black and tan", "2026-07-05", "County animal control", "Transferred", "", "Pending", "Yes", "Yes"));
+  db.animals.push(a("QR-1011", "Mittens", "Cat", "Domestic shorthair", "Female", "4 years", "Calico", "2026-08-15", "Owner surrender", "Returned to owner", "", "Pending", "No", "Yes"));
+  db.nextId = 1012;
+  db.animals[3].outcome = { type: "Adopted", date: "2026-09-20", notes: "Adopted by Jordan Price", by: "Executive Director" };
+  db.animals[9].outcome = { type: "Transferred", date: "2026-09-02", notes: "Transferred to Tippecanoe Humane Society", by: "Executive Director" };
+  db.animals[10].outcome = { type: "Returned to owner", date: "2026-08-18", notes: "Owner came forward with photos", by: "Executive Director" };
   db.animals[3].place = "Adopted";
   db.animals[3].history = [{ date: "2026-06-30", place: "Foster home", foster: "okafor", by: "Coordinator", note: "Intake" }, { date: "2026-09-20", place: "Adopted", foster: "", by: "Coordinator", note: "Went home with adopter" }];
   db.animals[6].history.push({ date: daysAgo(0), place: "Partner vet clinic", foster: "nguyen", by: "Nguyen home", note: "Spay appointment" });
@@ -255,15 +290,15 @@ function startData() {
 
 function loadData() {
   try {
-    var saved = localStorage.getItem("qrrms-sprint4");
-    if (saved) { db = JSON.parse(saved); if (db.medical && db.applications) { syncFosters(); return; } }
+    var saved = localStorage.getItem("qrrms-sprint5");
+    if (saved) { db = JSON.parse(saved); if (db.medical && db.applications && db.payments) { syncFosters(); return; } }
   } catch (e) {}
   startData();
   syncFosters();
 }
 
 function saveData() {
-  try { localStorage.setItem("qrrms-sprint4", JSON.stringify(db)); } catch (e) {}
+  try { localStorage.setItem("qrrms-sprint5", JSON.stringify(db)); } catch (e) {}
 }
 
 function findAnimal(id) {
@@ -313,7 +348,7 @@ function upcomingShots() {
   var out = [];
   for (var key in latest) {
     var e2 = latest[key], a = findAnimal(e2.animalId);
-    if (e2.nextDue && a && a.status != "Adopted") out.push(e2);
+    if (e2.nextDue && a && a.status != "Adopted" && !a.outcome) out.push(e2);
   }
   out.sort(function (x, y) { return x.nextDue < y.nextDue ? -1 : 1; });
   return out;
@@ -339,6 +374,7 @@ function clean(text) {
 
 function val(id) { return document.getElementById(id).value.trim(); }
 
+function shownStatus(a) { return a.outcome && a.outcome.type != "Adopted" ? badge("Closed") : badge(a.status); }
 function badge(status) { return '<span class="badge s-' + status.replace(" ", "") + '">' + status + '</span>'; }
 
 function hoursLeft(hold) {
@@ -367,6 +403,11 @@ function can(what) {
   if (what == "editApp") return r == "Adoption Coordinator" || r == "Coordinator";
   if (what == "fosters") return r == "Foster Coordinator" || r == "Coordinator" || r == "Volunteer";
   if (what == "editFoster") return r == "Foster Coordinator" || r == "Coordinator";
+  if (what == "payments") return r == "Executive Director" || r == "Coordinator" || r == "Adoption Coordinator" || r == "Volunteer";
+  if (what == "fee") return r == "Executive Director";
+  if (what == "donation") return r == "Executive Director" || r == "Volunteer";
+  if (what == "outcome") return r == "Executive Director" || r == "Coordinator";
+  if (what == "report") return r == "Executive Director" || r == "Coordinator";
   return false;
 }
 
@@ -381,6 +422,8 @@ function layout(body) {
   if (can("due")) menu += '<a href="#due">Vaccinations due</a>';
   if (can("apps")) menu += '<a href="#apps">Applications</a>';
   if (can("fosters")) menu += '<a href="#fosters">Foster homes</a>';
+  if (can("payments")) menu += '<a href="#payments">Fees &amp; donations</a>';
+  if (can("report")) menu += '<a href="#report">County report</a>';
 
   var msg = "";
   if (message != "") { msg = '<div class="ok" id="msg">' + clean(message) + '</div>'; message = ""; }
@@ -390,7 +433,7 @@ function layout(body) {
     '<span>' + clean(currentUser.name) + ' (' + currentUser.role + ') &nbsp;|&nbsp; <a href="#" id="logout">Log out</a></span></div>' +
     '<div id="menu">' + menu + '</div>' +
     '<div id="page">' + msg + '<div class="box">' + body + '</div>' +
-    '<p class="small">CNIT 280 Team 2 - Sprint 4 prototype. Data only saves in this browser. <a href="#" id="reset">Reset demo data</a></p></div>';
+    '<p class="small">CNIT 280 Team 2 - Sprint 5 prototype. Data only saves in this browser. <a href="#" id="reset">Reset demo data</a></p></div>';
 
   // underline the tab we're on
   var tab = location.hash.replace("#", "").split("/")[0] || "animals";
@@ -398,6 +441,8 @@ function layout(body) {
   if (tab == "move") tab = "mine";
   if (tab == "app") tab = "apps";
   if (tab == "foster" || tab == "addfoster") tab = "fosters";
+  if (tab == "pay") tab = "payments";
+  if (tab == "outcome") tab = "animals";
   var links = document.querySelectorAll("#menu a");
   for (var i = 0; i < links.length; i++) {
     if (links[i].getAttribute("href") == "#" + tab) links[i].className = "on";
@@ -467,7 +512,7 @@ function animalsPage() {
       var a = db.animals[i];
       if (statusFilter != "" && a.status != statusFilter) continue;
       if (term == "" || a.id.toLowerCase().indexOf(term) >= 0 || a.name.toLowerCase().indexOf(term) >= 0) {
-        rows += '<tr><td><a href="#animal/' + a.id + '">' + a.id + '</a></td><td>' + clean(a.name) + '</td><td>' + clean(a.species) + '</td><td>' + clean(whereIs(a)) + '</td><td>' + badge(a.status) + '</td></tr>';
+        rows += '<tr><td><a href="#animal/' + a.id + '">' + a.id + '</a></td><td>' + clean(a.name) + '</td><td>' + clean(a.species) + '</td><td>' + clean(whereIs(a)) + '</td><td>' + shownStatus(a) + '</td></tr>';
       }
     }
     if (rows == "") {
@@ -494,7 +539,7 @@ function animalPage(id, error) {
   var body = '<p><a href="#animals">Back to animals</a></p><h2>' + clean(a.name) + ' (' + a.id + ')</h2>';
   if (error) body += '<div class="error" id="err">' + error + '</div>';
   body += '<table class="info">' +
-    '<tr><th>Status</th><td>' + badge(a.status) + ' <small>set by ' + clean(a.statusBy) + ' on ' + clean(a.statusDate) + '</small></td></tr>' +
+    '<tr><th>Status</th><td>' + shownStatus(a) + ' <small>set by ' + clean(a.statusBy) + ' on ' + clean(a.statusDate) + '</small></td></tr>' +
     '<tr><th>Location</th><td>' + clean(a.place == "Foster home" ? "Foster home" : a.place) + '</td></tr>' +
     '<tr><th>Foster (has the animal)</th><td>' + clean(fosterName(a.foster)) + '</td></tr>' +
     '<tr><th>Species</th><td>' + clean(a.species) + '</td></tr>' +
@@ -506,15 +551,17 @@ function animalPage(id, error) {
     '<tr><th>Rabies certificate current</th><td>' + clean(a.rabiesCurrent) + '</td></tr>' +
     '<tr><th>Microchip</th><td>' + clean(a.microchip || "None recorded") + '</td></tr>' +
     '<tr><th>Intake date</th><td>' + clean(a.intakeDate) + '</td></tr>' +
-    '<tr><th>Intake source</th><td>' + clean(a.intakeSource) + '</td></tr>';
+    '<tr><th>Intake source</th><td>' + clean(a.intakeSource) + '</td></tr>' +
+    '<tr><th>Outcome</th><td>' + (a.outcome ? clean(a.outcome.type) + ' on ' + clean(a.outcome.date) + (a.outcome.notes ? ' - ' + clean(a.outcome.notes) : '') : 'Still in the rescue') + '</td></tr>';
   if (hold) body += '<tr><th>Adoption hold</th><td>' + hold.holdId + ' for ' + clean(hold.adopter) + ', expires ' + showDate(hold.expires) + '</td></tr>';
   if (t) body += '<tr><th>Handoff</th><td>Waiting for ' + clean(fosterName(t.to)) + ' to confirm' + (isLate(t) ? ' <span class="late">(over 24 hours, Owen notified)</span>' : '') + '</td></tr>';
   body += '</table>';
 
-  if (can("status")) body += '<button id="statusBtn">Change status</button>';
+  if (can("status") && !a.outcome) body += '<button id="statusBtn">Change status</button>';
   if (can("edit")) body += '<button class="light" id="editBtn">Edit record</button>';
   if (can("hold")) body += '<button class="light" id="holdBtn">Place adoption hold</button>';
   if (currentUser.role == "Foster" && a.foster == currentUserId) body += '<button class="light" id="locBtn">Update location</button>';
+  if (can("outcome") && !a.outcome) body += '<button class="light" id="outBtn">Record outcome</button>';
 
   // medical history (Req 5)
   if (can("viewMed")) {
@@ -557,6 +604,7 @@ function animalPage(id, error) {
   if (document.getElementById("statusBtn")) document.getElementById("statusBtn").onclick = function () { location.hash = "status/" + a.id; };
   if (document.getElementById("editBtn")) document.getElementById("editBtn").onclick = function () { location.hash = "edit/" + a.id; };
   if (document.getElementById("locBtn")) document.getElementById("locBtn").onclick = function () { location.hash = "move/" + a.id; };
+  if (document.getElementById("outBtn")) document.getElementById("outBtn").onclick = function () { location.hash = "outcome/" + a.id; };
   if (document.getElementById("medBtn")) document.getElementById("medBtn").onclick = function () { location.hash = "med/" + a.id; };
   if (document.getElementById("holdBtn")) document.getElementById("holdBtn").onclick = function () {
     if (a.status != "Available") animalPage(id, clean(a.name) + " cannot be placed on hold because the status is " + a.status + ".");
@@ -600,7 +648,7 @@ function statusForm(id, error) {
     a.status = ns;
     a.statusBy = currentUser.name;
     a.statusDate = today();
-    if (ns == "Adopted") { a.history.push({ date: today(), place: "Adopted", foster: "", by: currentUser.name, note: "Went home with adopter" }); a.place = "Adopted"; a.foster = ""; }
+    if (ns == "Adopted") { a.history.push({ date: today(), place: "Adopted", foster: "", by: currentUser.name, note: "Went home with adopter" }); a.place = "Adopted"; a.foster = ""; a.outcome = { type: "Adopted", date: today(), notes: "", by: currentUser.name }; }
     saveData();
     message = a.name + " changed from " + old + " to " + ns + ".";
     location.hash = "animal/" + a.id;
@@ -912,7 +960,7 @@ function locationsPage() {
   var where = "";
   for (var j = 0; j < db.animals.length; j++) {
     var an = db.animals[j];
-    if (an.status == "Adopted") continue;
+    if (an.status == "Adopted" || an.outcome) continue;
     where += '<tr><td><a href="#animal/' + an.id + '">' + an.id + '</a></td><td>' + clean(an.name) + '</td><td>' + clean(an.place) + '</td><td>' + clean(fosterName(an.foster)) + '</td><td>' + clean(an.history[an.history.length - 1].date) + '</td></tr>';
   }
   var ups = "";
@@ -1203,6 +1251,217 @@ function fosterForm(id, error, keep) {
   };
 }
 
+
+// ---------- fees and donations (Req 9) ----------
+function money(n) { return "$" + Number(n).toFixed(2); }
+
+function feeFor(animalId) {
+  var a = findAnimal(animalId);
+  return a ? (FEES[a.species] || FEES["Other"]) : 0;
+}
+
+function paidFor(appId) {
+  var t = 0;
+  for (var i = 0; i < db.payments.length; i++) if (db.payments[i].appId == appId) t += Number(db.payments[i].amount);
+  return t;
+}
+
+var payFilter = "";
+
+function paymentsPage() {
+  if (!can("payments")) { layout('<div class="error">You do not have access to fees and donations.</div>'); return; }
+  var opts = '<option value="">All</option><option' + (payFilter == "Adoption fee" ? ' selected' : '') + '>Adoption fee</option><option' + (payFilter == "Donation" ? ' selected' : '') + '>Donation</option>';
+  var btns = "";
+  if (can("fee")) btns += '<button id="newFee" style="margin-top:0">Record adoption fee</button>';
+  if (can("donation")) btns += '<button class="light" id="newDon" style="margin-top:0">Record donation</button>';
+
+  // approved applications that still owe money
+  var owed = "";
+  for (var i = 0; i < db.applications.length; i++) {
+    var p = db.applications[i];
+    if (p.status != "Approved") continue;
+    var due = feeFor(p.animalId) - paidFor(p.id), an = findAnimal(p.animalId);
+    if (due > 0) owed += '<tr><td>' + p.id + '</td><td>' + clean(p.adopter) + '</td><td>' + (an ? clean(an.name) : "") + '</td><td>' + money(feeFor(p.animalId)) + '</td><td>' + money(paidFor(p.id)) + '</td><td class="late">' + money(due) + '</td></tr>';
+  }
+
+  layout(
+    '<h2>Fees &amp; donations</h2>' + btns +
+    (owed && can("fee") ? '<h3>Adoption fees still owed</h3><table><tr><th>Application</th><th>Adopter</th><th>Animal</th><th>Fee</th><th>Paid</th><th>Balance</th></tr>' + owed + '</table>' : '') +
+    '<h3>All payments</h3>' +
+    '<label for="pf">Type</label><select id="pf">' + opts + '</select>' +
+    '<div id="payResults" style="margin-top:14px"></div>' +
+    '<p style="font-size:13px;color:#666">Entries can\'t be edited or deleted. If something was entered wrong, record a separate correction and explain it in the notes.</p>'
+  );
+  function draw() {
+    var rows = "", total = 0, byMethod = {};
+    for (var i = db.payments.length - 1; i >= 0; i--) {
+      var x = db.payments[i];
+      if (payFilter != "" && x.type != payFilter) continue;
+      total += Number(x.amount); byMethod[x.method] = (byMethod[x.method] || 0) + Number(x.amount);
+      var an = x.animalId ? findAnimal(x.animalId) : null;
+      rows += '<tr><td>' + x.id + '</td><td>' + clean(x.date) + '</td><td>' + clean(x.type) + (x.partial ? ' <span class="badge s-Pending">Partial</span>' : '') + '</td><td>' + clean(x.name) + '</td><td>' + (an ? '<a href="#animal/' + an.id + '">' + clean(an.name) + '</a>' : '-') + '</td><td>' + clean(x.method) + '</td><td>' + money(x.amount) + '</td><td>' + clean(x.by) + '</td></tr>';
+    }
+    var sum = "";
+    for (var m = 0; m < PAY_METHODS.length; m++) if (byMethod[PAY_METHODS[m]]) sum += PAY_METHODS[m] + ': ' + money(byMethod[PAY_METHODS[m]]) + ' &nbsp; ';
+    document.getElementById("payResults").innerHTML = rows == "" ? '<p>No payments yet.</p>' :
+      '<p><b>Total: ' + money(total) + '</b> &nbsp; ' + sum + '</p><table><tr><th>Receipt</th><th>Date</th><th>Type</th><th>From</th><th>Animal</th><th>Method</th><th>Amount</th><th>Recorded by</th></tr>' + rows + '</table>';
+  }
+  document.getElementById("pf").onchange = function () { payFilter = this.value; draw(); };
+  if (document.getElementById("newFee")) document.getElementById("newFee").onclick = function () { location.hash = "pay/fee"; };
+  if (document.getElementById("newDon")) document.getElementById("newDon").onclick = function () { location.hash = "pay/donation"; };
+  draw();
+}
+
+function payForm(kind, error, keep) {
+  var isFee = kind == "fee";
+  if (isFee ? !can("fee") : !can("donation")) { layout('<div class="error">You cannot record ' + (isFee ? 'adoption fees' : 'donations') + '.</div>'); return; }
+  keep = keep || {};
+  var appOpts = '<option value="">Select approved application</option>';
+  for (var i = 0; i < db.applications.length; i++) {
+    var p = db.applications[i], an = findAnimal(p.animalId);
+    if (p.status != "Approved") continue;
+    var due = feeFor(p.animalId) - paidFor(p.id);
+    if (due <= 0) continue;
+    appOpts += '<option value="' + p.id + '"' + (keep.app == p.id ? ' selected' : '') + '>' + p.id + ' - ' + clean(p.adopter) + ' / ' + (an ? clean(an.name) : '') + ' (owes ' + money(due) + ')</option>';
+  }
+  var meth = '<option value="">Select</option>';
+  for (var j = 0; j < PAY_METHODS.length; j++) meth += '<option' + (keep.method == PAY_METHODS[j] ? ' selected' : '') + '>' + PAY_METHODS[j] + '</option>';
+
+  layout(
+    '<p><a href="#payments">Back to fees &amp; donations</a></p>' +
+    '<h2>' + (isFee ? 'Record adoption fee' : 'Record donation') + '</h2>' +
+    (error ? '<div class="error" id="err">' + error + '</div>' : '') +
+    '<form id="payf">' +
+    (isFee ? '<label for="p-app">Approved application *</label><select id="p-app">' + appOpts + '</select>' +
+             '<p style="font-size:13px;color:#666;margin:4px 0 0 0">Fees: dogs $150, cats $75, rabbits $40, other $50</p>'
+           : '<label for="p-name">Donor name</label><input id="p-name" value="' + clean(keep.name) + '">' +
+             '<p style="margin:8px 0 0 0"><label style="display:inline;font-weight:normal"><input type="checkbox" id="p-anon" style="width:auto"' + (keep.anon ? ' checked' : '') + '> Anonymous</label></p>') +
+    '<label for="p-amt">Amount ($) *</label><input id="p-amt" type="number" step="0.01" min="0" value="' + clean(keep.amount) + '">' +
+    '<label for="p-method">Payment method *</label><select id="p-method">' + meth + '</select>' +
+    '<label for="p-date">Date *</label><input id="p-date" type="date" value="' + clean(keep.date || today()) + '">' +
+    '<br><button type="submit">Save payment</button></form>'
+  );
+
+  // fill in the fee when an application is picked
+  if (isFee) document.getElementById("p-app").onchange = function () {
+    var p = findApp(this.value);
+    if (p) document.getElementById("p-amt").value = (feeFor(p.animalId) - paidFor(p.id)).toFixed(2);
+  };
+
+  document.getElementById("payf").onsubmit = function () {
+    var k = { app: isFee ? val("p-app") : "", name: isFee ? "" : val("p-name"), anon: !isFee && document.getElementById("p-anon").checked, amount: val("p-amt"), method: val("p-method"), date: val("p-date") };
+    var amt = parseFloat(k.amount);
+    var bad = [];
+    if (isFee && k.app == "") bad.push("approved application");
+    if (!isFee && !k.anon && k.name == "") bad.push("donor name (or check Anonymous)");
+    if (isNaN(amt) || amt <= 0) bad.push("amount greater than $0.00");
+    if (PAY_METHODS.indexOf(k.method) < 0) bad.push("payment method");
+    if (k.date == "") bad.push("date");
+    if (bad.length) { payForm(kind, "Please fix: " + bad.join(", ") + ".", k); return false; }
+    if (k.date > today()) { payForm(kind, "The date can't be in the future.", k); return false; }
+    var rec = { id: "R-" + db.nextPay, type: isFee ? "Adoption fee" : "Donation", date: k.date, amount: Math.round(amt * 100) / 100, method: k.method, by: currentUser.name, animalId: "", appId: "" };
+    var note = "";
+    if (isFee) {
+      var p = findApp(k.app), due = feeFor(p.animalId) - paidFor(p.id);
+      if (amt > due) { payForm(kind, "That's more than the " + money(due) + " still owed. Record the extra as a donation instead.", k); return false; }
+      rec.name = p.adopter; rec.animalId = p.animalId; rec.appId = p.id;
+      if (amt < due) { rec.partial = true; note = " Partial payment, " + money(due - amt) + " still owed."; }
+    } else rec.name = k.anon ? "Anonymous" : k.name;
+    db.nextPay++;
+    db.payments.push(rec);
+    saveData();
+    message = "Saved receipt " + rec.id + " for " + money(rec.amount) + " (" + rec.method + ")." + note;
+    location.hash = "payments";
+    return false;
+  };
+}
+
+// ---------- outcomes + county report (Req 10) ----------
+function outcomeForm(id, error, keep) {
+  var a = findAnimal(id);
+  if (!a) { location.hash = "animals"; return; }
+  if (!can("outcome")) { layout('<div class="error">Only the executive director and coordinator can record outcomes.</div>'); return; }
+  if (a.outcome) { animalPage(id, clean(a.name) + " already has an outcome recorded."); return; }
+  keep = keep || {};
+  var opts = '<option value="">Select</option>';
+  for (var i = 0; i < OUTCOMES.length; i++) opts += '<option' + (keep.type == OUTCOMES[i] ? ' selected' : '') + '>' + OUTCOMES[i] + '</option>';
+  layout(
+    '<p><a href="#animal/' + a.id + '">Back to record</a></p>' +
+    '<h2>Record outcome for ' + clean(a.name) + ' (' + a.id + ')</h2>' +
+    (error ? '<div class="error" id="err">' + error + '</div>' : '') +
+    '<p>Intake: ' + clean(a.intakeSource) + ' on ' + clean(a.intakeDate) + '</p>' +
+    '<form id="outf">' +
+    '<label for="o-type">Outcome *</label><select id="o-type">' + opts + '</select>' +
+    '<label for="o-date">Outcome date *</label><input id="o-date" type="date" value="' + clean(keep.date || today()) + '">' +
+    '<label for="o-notes">Notes (who adopted, where transferred, etc.)</label><input id="o-notes" value="' + clean(keep.notes) + '">' +
+    '<br><button type="submit">Save outcome</button></form>'
+  );
+  document.getElementById("outf").onsubmit = function () {
+    var k = { type: val("o-type"), date: val("o-date"), notes: val("o-notes") };
+    if (OUTCOMES.indexOf(k.type) < 0 || k.date == "") { outcomeForm(id, "Please pick an outcome and a date.", k); return false; }
+    if (k.date > today()) { outcomeForm(id, "The outcome date can't be in the future.", k); return false; }
+    if (k.date < a.intakeDate) { outcomeForm(id, "The outcome date can't be before the intake date (" + a.intakeDate + ").", k); return false; }
+    if (findHold(a.id)) { outcomeForm(id, clean(a.name) + " has an active adoption hold. Release the hold first.", k); return false; }
+    if (k.type == "Adopted" && (a.spayedNeutered != "Yes" || a.rabiesCurrent != "Yes")) { outcomeForm(id, clean(a.name) + " cannot be Adopted until the animal is spayed/neutered and has a current rabies certificate.", k); return false; }
+    a.outcome = { type: k.type, date: k.date, notes: k.notes, by: currentUser.name };
+    if (k.type == "Adopted") { a.status = "Adopted"; a.statusBy = currentUser.name; a.statusDate = k.date; }
+    a.history.push({ date: k.date, place: k.type, foster: "", by: currentUser.name, note: "Outcome recorded" });
+    a.place = k.type; a.foster = "";
+    saveData();
+    message = "Outcome saved: " + a.name + " - " + k.type + ".";
+    location.hash = "animal/" + a.id;
+    return false;
+  };
+}
+
+var rFrom = "", rTo = "";
+
+function reportPage(error) {
+  if (!can("report")) { layout('<div class="error">Only the executive director and coordinator can run the county report.</div>'); return; }
+  if (rFrom == "") { var d = new Date(); rFrom = d.getFullYear() + "-01-01"; rTo = today(); }
+  layout(
+    '<h2>County report</h2><p>Intakes and outcomes for a date range. Use Print to save it as a PDF for the county or the foundations.</p>' +
+    (error ? '<div class="error" id="err">' + error + '</div>' : '') +
+    '<label for="r-from">From *</label><input id="r-from" type="date" value="' + rFrom + '">' +
+    '<label for="r-to">To *</label><input id="r-to" type="date" value="' + rTo + '">' +
+    '<br><button id="runR">Run report</button> <button class="light" id="printR">Print</button>' +
+    '<div id="rep" style="margin-top:16px"></div>'
+  );
+  function draw() {
+    var intake = {}, out = {}, nIn = 0, nOut = 0, stay = 0, adopted = 0, fixed = 0;
+    for (var i = 0; i < SOURCES.length; i++) intake[SOURCES[i]] = 0;
+    for (var j = 0; j < OUTCOMES.length; j++) out[OUTCOMES[j]] = 0;
+    for (var k = 0; k < db.animals.length; k++) {
+      var a = db.animals[k];
+      if (a.intakeDate >= rFrom && a.intakeDate <= rTo) { intake[a.intakeSource] = (intake[a.intakeSource] || 0) + 1; nIn++; }
+      if (a.outcome && a.outcome.date >= rFrom && a.outcome.date <= rTo) {
+        out[a.outcome.type]++; nOut++;
+        stay += Math.round((new Date(a.outcome.date + "T12:00:00") - new Date(a.intakeDate + "T12:00:00")) / DAY);
+        if (a.outcome.type == "Adopted") { adopted++; if (a.spayedNeutered == "Yes") fixed++; }
+      }
+    }
+    if (nIn == 0 && nOut == 0) { document.getElementById("rep").innerHTML = '<p>No intakes or outcomes in this date range.</p>'; return; }
+    var t1 = "", t2 = "";
+    for (var s in intake) t1 += '<tr><td>' + s + '</td><td>' + intake[s] + '</td></tr>';
+    for (var o in out) t2 += '<tr><td>' + o + '</td><td>' + out[o] + '</td></tr>';
+    document.getElementById("rep").innerHTML =
+      '<h3>Intakes (' + nIn + ')</h3><table><tr><th>Source</th><th>Animals</th></tr>' + t1 + '</table>' +
+      '<h3>Outcomes (' + nOut + ')</h3><table><tr><th>Outcome</th><th>Animals</th></tr>' + t2 + '</table>' +
+      '<h3>Other numbers</h3><table class="info">' +
+      '<tr><th>Average length of stay</th><td>' + (nOut ? Math.round(stay / nOut) + ' days' : '-') + '</td></tr>' +
+      '<tr><th>Spay/neuter compliance (adopted animals)</th><td>' + (adopted ? Math.round(fixed / adopted * 100) + '% (' + fixed + ' of ' + adopted + ')' : '-') + '</td></tr>' +
+      '<tr><th>Animals still in the rescue</th><td>' + db.animals.filter(function (x) { return !x.outcome && x.status != "Adopted"; }).length + '</td></tr></table>';
+  }
+  document.getElementById("runR").onclick = function () {
+    var f = val("r-from"), t = val("r-to");
+    if (f == "" || t == "") { reportPage("Pick both dates."); return; }
+    if (f > t) { reportPage("The From date has to be before the To date."); return; }
+    rFrom = f; rTo = t; draw();
+  };
+  document.getElementById("printR").onclick = function () { window.print(); };
+  draw();
+}
+
 // ---------- router ----------
 function show() {
   if (!currentUser) { loginPage(); return; }
@@ -1224,6 +1483,10 @@ function show() {
   else if (parts[0] == "fosters") fostersPage();
   else if (parts[0] == "foster") fosterForm(parts[1]);
   else if (parts[0] == "addfoster") fosterForm(null);
+  else if (parts[0] == "payments") paymentsPage();
+  else if (parts[0] == "pay") payForm(parts[1]);
+  else if (parts[0] == "outcome") outcomeForm(parts[1]);
+  else if (parts[0] == "report") reportPage();
   else if (currentUser.role == "Foster" && parts[0] == "") minePage();
   else animalsPage();
 }
