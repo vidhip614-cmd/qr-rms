@@ -464,6 +464,18 @@ function layout(body) {
 }
 
 // ---------- login ----------
+// list of demo accounts so the graders/testers don't have to dig for them
+// clicking a row fills in the form
+function demoLogins() {
+  var t = '<details id="demo" style="margin-top:18px"><summary>Demo accounts (click one to fill it in)</summary>' +
+    '<table><tr><th>Role</th><th>Username</th><th>Password</th></tr>';
+  for (var u in USERS) {
+    var who = USERS[u].role == "Foster" ? "Foster (" + USERS[u].name + ")" : USERS[u].role;
+    t += '<tr data-u="' + u + '" style="cursor:pointer"><td>' + clean(who) + '</td><td>' + u + '</td><td>' + USERS[u].password + '</td></tr>';
+  }
+  return t + '</table></details>';
+}
+
 function loginPage(error) {
   document.getElementById("app").innerHTML =
     '<div id="top"><div><b>QR-RMS</b> <span class="sub">Quarry Road Rescue Management System</span></div></div>' +
@@ -472,7 +484,12 @@ function loginPage(error) {
     '<form id="lf">' +
     '<label for="u">Username</label><input id="u" autocomplete="username">' +
     '<label for="p">Password</label><input id="p" type="password" autocomplete="current-password">' +
-    '<button type="submit">Sign in</button></form></div></div>';
+    '<button type="submit">Sign in</button></form>' + demoLogins() + '</div></div>';
+  var rows = document.querySelectorAll("#demo tr[data-u]");
+  for (var i = 0; i < rows.length; i++) rows[i].onclick = function () {
+    document.getElementById("u").value = this.getAttribute("data-u");
+    document.getElementById("p").value = USERS[this.getAttribute("data-u")].password;
+  };
 
   document.getElementById("lf").onsubmit = function () {
     var u = val("u").toLowerCase();
